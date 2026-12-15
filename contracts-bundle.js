@@ -1,17 +1,20 @@
-/* Contracts Bundle v1.0.1
- * Adds: contract activation requests + timer + prices
- * Idempotent - safe to load twice
- */
-(function() {
+/* Contracts Bundle v1.0.2 - App Inventor WebViewer compatible */
+(function () {
   'use strict';
+
+  // حماية لو الكود اتجرب في بيئة Node (مش متصفح) زي أدوات الاختبار الأونلاين
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    console.log('[Contracts Bundle] Skipped: not a browser environment.');
+    return;
+  }
 
   if (window.__contractsBundleLoaded) { console.log('[Contracts Bundle] Already loaded'); return; }
   window.__contractsBundleLoaded = true;
-  console.log('[Contracts Bundle] Loading...');
+  console.log('[Contracts Bundle] Loading v1.0.2 ...');
 
-  // === 1. CSS injection ===
+  // 1) CSS
   if (!document.getElementById('contractsBundleCSS')) {
-    const css = `
+    var css = `
       .oc-timer-bar{position:sticky;top:0;z-index:25;background:#2a1608;border:1px solid #ffb84d;color:#ffcf7a;text-align:center;font-weight:900;padding:10px 12px;border-radius:12px;margin:10px 0;font-size:14px;letter-spacing:.5px;box-shadow:0 4px 18px rgba(255,184,77,.25)}
       .timer-pulse input,.timer-pulse textarea,.timer-pulse select{animation:fieldPulse 1.25s ease-in-out infinite}
       .timer-pulse label{animation:labelPulse 1.25s ease-in-out infinite}
@@ -23,15 +26,14 @@
       .cr-after{background:#123a1f;border:1px solid #4ade80;color:#a7f3c1;border-radius:14px;padding:12px;margin-top:12px;font-weight:900;text-align:center;font-size:14px;line-height:1.8}
       @media print{.oc-timer-bar{display:none !important}}
     `;
-    const style = document.createElement('style');
+    var style = document.createElement('style');
     style.id = 'contractsBundleCSS';
     style.textContent = css;
     document.head.appendChild(style);
-    console.log('[Contracts Bundle] CSS injected');
   }
 
-  // === 2. Replace passScreen HTML ===
-  const passScreen = document.getElementById('passScreen');
+  // 2) استبدال HTML شاشة القفل
+  var passScreen = document.getElementById('passScreen');
   if (passScreen && !document.getElementById('crPhone')) {
     passScreen.innerHTML = `
       <div style="font-size:70px;margin-bottom:10px">🔐</div>
@@ -72,158 +74,151 @@
       </div>
       <button class="btn btn-dark" onclick="cancelPass()" style="max-width:220px;margin:10px auto 0;display:block">← رجوع للعقود</button>
     `;
-    console.log('[Contracts Bundle] passScreen HTML injected');
   }
 
-  // === 3. Timer bars injection ===
+  // 3) شرائط العداد
   if (!document.getElementById('ocTimerBar')) {
-    const ocTitle = document.getElementById('ocFormTitle');
+    var ocTitle = document.getElementById('ocFormTitle');
     if (ocTitle && ocTitle.parentNode) {
-      const bar = document.createElement('div');
+      var bar = document.createElement('div');
       bar.id = 'ocTimerBar';
       bar.className = 'oc-timer-bar hidden';
       ocTitle.parentNode.insertBefore(bar, ocTitle.nextSibling);
     }
   }
   if (!document.getElementById('ocTimerBarView')) {
-    const toolbar = document.querySelector('#contractWrap .oc-view-toolbar');
+    var toolbar = document.querySelector('#contractWrap .oc-view-toolbar');
     if (toolbar && toolbar.parentNode) {
-      const bar = document.createElement('div');
-      bar.id = 'ocTimerBarView';
-      bar.className = 'oc-timer-bar hidden';
-      bar.style.position = 'static';
-      bar.style.margin = '10px';
-      toolbar.parentNode.insertBefore(bar, toolbar.nextSibling);
+      var bar2 = document.createElement('div');
+      bar2.id = 'ocTimerBarView';
+      bar2.className = 'oc-timer-bar hidden';
+      bar2.style.position = 'static';
+      bar2.style.margin = '10px';
+      toolbar.parentNode.insertBefore(bar2, toolbar.nextSibling);
     }
   }
 
-  // === 4. State ===
+  // 4) الحالة
   window.contractPrices = window.contractPrices || {};
   window._pendingContractCode = "";
   window._crPaymentBase64 = "";
   window._activeContractRequest = null;
   window._contractDeadline = null;
-  let contractTimerInterval = null;
+  var contractTimerInterval = null;
 
-  // === 5. Save originals ===
-  const _oldVerifyPassword = window.verifyPassword;
-  const _oldOpenContractForm = window.openContractForm;
-  const _oldOcDoPreview = window.ocDoPreview;
-  const _oldReceiveImageFromApp = window.receiveImageFromApp;
-  const _oldUpdateContractsStatus = window.updateContractsStatus;
-  const _oldBackToContracts = window.backToContracts;
-  const _oldShowOnly = window.showOnly;
+  // حفظ الدوال القديمة
+  var _oldVerifyPassword = window.verifyPassword;
+  var _oldOpenContractForm = window.openContractForm;
+  var _oldOcDoPreview = window.ocDoPreview;
+  var _oldReceiveImageFromApp = window.receiveImageFromApp;
+  var _oldUpdateContractsStatus = window.updateContractsStatus;
+  var _oldBackToContracts = window.backToContracts;
+  var _oldShowOnly = window.showOnly;
 
-  // === 6. New functions ===
-  window.generateCTCode = function() {
-    let s = '';
+  // 5) الدوال الجديدة
+  window.generateCTCode = function () {
+    var s = '';
     while (s.length < 6) { s += Math.random().toString(36).slice(2); }
     return 'CT-' + s.slice(0, 6).toUpperCase();
   };
 
-  window.getContractPrice = function(key) {
-    let p = null;
+  window.getContractPrice = function (key) {
+    var p = null;
     try {
-      if (window.contractPrices && window.contractPrices[key] !== undefined && window.contractPrices[key] !== null && window.contractPrices[key] !== '') {
-        p = Number(window.contractPrices[key]);
-      }
-      if ((p === null || isNaN(p)) && window.remoteTemplates && window.remoteTemplates[key] && window.remoteTemplates[key].price !== undefined) {
-        p = Number(window.remoteTemplates[key].price);
-      }
-      if ((p === null || isNaN(p)) && window.appConfig && window.appConfig.contractPrices && window.appConfig.contractPrices[key] !== undefined) {
-        p = Number(window.appConfig.contractPrices[key]);
-      }
-      if ((p === null || isNaN(p)) && typeof contractsSettings !== 'undefined' && contractsSettings && contractsSettings.prices && contractsSettings.prices[key] !== undefined) {
-        p = Number(contractsSettings.prices[key]);
-      }
-    } catch(e) {}
+      if (window.contractPrices && window.contractPrices[key] !== undefined && window.contractPrices[key] !== null && window.contractPrices[key] !== '') p = Number(window.contractPrices[key]);
+      if ((p === null || isNaN(p)) && window.remoteTemplates && window.remoteTemplates[key] && window.remoteTemplates[key].price !== undefined) p = Number(window.remoteTemplates[key].price);
+      if ((p === null || isNaN(p)) && window.appConfig && window.appConfig.contractPrices && window.appConfig.contractPrices[key] !== undefined) p = Number(window.appConfig.contractPrices[key]);
+      if ((p === null || isNaN(p)) && typeof contractsSettings !== 'undefined' && contractsSettings && contractsSettings.prices && contractsSettings.prices[key] !== undefined) p = Number(contractsSettings.prices[key]);
+    } catch (e) {}
     return (p !== null && !isNaN(p) && p > 0) ? p : 0;
   };
 
-  window.refreshRequestPrice = function() {
-    const el = document.getElementById('crPriceShow');
+  window.refreshRequestPrice = function () {
+    var el = document.getElementById('crPriceShow');
     if (!el) return;
     if (!currentContractType) { el.textContent = '—'; return; }
-    const p = getContractPrice(currentContractType);
+    var p = getContractPrice(currentContractType);
     el.textContent = p > 0 ? (p + ' جنيه') : 'يُحدد من المكتب';
   };
 
-  window.prepareContractRequestUI = function(key) {
+  window.prepareContractRequestUI = function (key) {
     currentContractType = key;
     window._crPaymentBase64 = '';
     window._pendingContractCode = generateCTCode();
-    const after = document.getElementById('crAfterSend'); if (after) after.classList.add('hidden');
-    const phoneEl = document.getElementById('crPhone'); if (phoneEl) { phoneEl.value = ''; phoneEl.disabled = false; }
-    const st = document.getElementById('crFileStatus'); if (st) st.textContent = 'لم يتم اختيار صورة بعد';
-    const pw = document.getElementById('crPreviewWrap'); if (pw) pw.style.display = 'none';
-    const pi = document.getElementById('crPreviewImg'); if (pi) pi.src = '';
-    const sb = document.getElementById('crSubmitBtn'); if (sb) { sb.disabled = false; sb.style.display = 'block'; }
-    const ub = document.getElementById('crUploadBtn'); if (ub) ub.disabled = false;
-    const codeEl = document.getElementById('crCodeShow'); if (codeEl) codeEl.textContent = window._pendingContractCode;
-    const passIn = document.getElementById('passInput'); if (passIn) passIn.value = '';
-    const err = document.getElementById('passError'); if (err) err.textContent = '';
-    const typeEl = document.getElementById('crTypeShow');
+    var after = document.getElementById('crAfterSend'); if (after) after.classList.add('hidden');
+    var phoneEl = document.getElementById('crPhone'); if (phoneEl) { phoneEl.value = ''; phoneEl.disabled = false; }
+    var st = document.getElementById('crFileStatus'); if (st) st.textContent = 'لم يتم اختيار صورة بعد';
+    var pw = document.getElementById('crPreviewWrap'); if (pw) pw.style.display = 'none';
+    var pi = document.getElementById('crPreviewImg'); if (pi) pi.src = '';
+    var sb = document.getElementById('crSubmitBtn'); if (sb) { sb.disabled = false; sb.style.display = 'block'; }
+    var ub = document.getElementById('crUploadBtn'); if (ub) ub.disabled = false;
+    var codeEl = document.getElementById('crCodeShow'); if (codeEl) codeEl.textContent = window._pendingContractCode;
+    var passIn = document.getElementById('passInput'); if (passIn) passIn.value = '';
+    var err = document.getElementById('passError'); if (err) err.textContent = '';
+    var typeEl = document.getElementById('crTypeShow');
     if (typeEl) {
       try {
-        const f = getContractDef(key);
+        var f = getContractDef(key);
         typeEl.textContent = (f && f.def && (f.def.title || f.def.name)) || key;
-      } catch(e) { typeEl.textContent = key; }
+      } catch (e) { typeEl.textContent = key; }
     }
     refreshRequestPrice();
   };
 
-  window.copyContractCode = function() {
-    const code = window._pendingContractCode || (document.getElementById('crCodeShow') || {}).textContent || '';
+  window.copyContractCode = function () {
+    var code = window._pendingContractCode || (document.getElementById('crCodeShow') || {}).textContent || '';
     if (!code) return;
     if (safeCopy(code)) alert('تم نسخ الكود: ' + code + '\nاحتفظ بالكود ده، هو اللي هيفتح العقد');
     else alert('كود التفعيل: ' + code);
   };
 
-  window.pickContractPaymentImage = function() {
+  // ✅ هنا التعديل المهم لـ App Inventor:
+  // البلوكات القديمة بتفهم PICK_IMAGE: بس
+  window.pickContractPaymentImage = function () {
     if (!window._pendingContractCode) { alert('انتظر توليد الكود ثم حاول مرة أخرى'); return; }
-    const st = document.getElementById('crFileStatus');
+    var st = document.getElementById('crFileStatus');
     if (window.AppInventor && window.AppInventor.setWebViewString) {
       if (st) st.textContent = 'جاري فتح الكاميرا/الاستوديو...';
-      window.AppInventor.setWebViewString('PICK_CONTRACT_PAYMENT:' + window._pendingContractCode);
+      window.AppInventor.setWebViewString('PICK_IMAGE:' + window._pendingContractCode);
     } else {
-      const fi = document.getElementById('crFileInput');
+      var fi = document.getElementById('crFileInput');
       if (fi) { fi.value = ''; fi.click(); }
       else alert('خاصية رفع الصور تعمل فقط داخل التطبيق (App Inventor)');
     }
   };
 
-  window.handleContractFileInput = function(ev) {
+  window.handleContractFileInput = function (ev) {
     try {
-      const f = ev && ev.target && ev.target.files && ev.target.files[0];
+      var f = ev && ev.target && ev.target.files && ev.target.files[0];
       if (!f) return;
-      const reader = new FileReader();
-      reader.onload = function() { window.receiveContractPaymentImage(window._pendingContractCode, reader.result); };
+      var reader = new FileReader();
+      reader.onload = function () { window.receiveContractPaymentImage(window._pendingContractCode, reader.result); };
       reader.readAsDataURL(f);
-    } catch(e) { alert('تعذر قراءة الصورة'); }
+    } catch (e) { alert('تعذر قراءة الصورة'); }
   };
 
-  window.receiveContractPaymentImage = function(code, base64) {
+  window.receiveContractPaymentImage = function (code, base64) {
     if (!base64) return;
-    let src = String(base64);
+    var src = String(base64);
     if (src.indexOf('data:') !== 0) src = 'data:image/jpeg;base64,' + src;
     window._crPaymentBase64 = src;
-    const st = document.getElementById('crFileStatus'); if (st) st.textContent = 'تم اختيار الصورة بنجاح ✅ - اضغط إرسال الطلب';
-    const w = document.getElementById('crPreviewWrap'), img = document.getElementById('crPreviewImg');
+    var st = document.getElementById('crFileStatus'); if (st) st.textContent = 'تم اختيار الصورة بنجاح ✅ - اضغط إرسال الطلب';
+    var w = document.getElementById('crPreviewWrap'), img = document.getElementById('crPreviewImg');
     if (w && img) { img.src = src; w.style.display = 'block'; }
   };
 
-  window.submitContractRequest = function() {
-    const phoneEl = document.getElementById('crPhone');
-    const phone = phoneEl ? phoneEl.value.trim() : '';
+  window.submitContractRequest = function () {
+    var phoneEl = document.getElementById('crPhone');
+    var phone = phoneEl ? phoneEl.value.trim() : '';
     if (!phone) { alert('اكتب رقم الموبايل'); return; }
-    if (!window._pendingContractCode) { window._pendingContractCode = generateCTCode(); const ce = document.getElementById('crCodeShow'); if (ce) ce.textContent = window._pendingContractCode; }
+    if (!window._pendingContractCode) { window._pendingContractCode = generateCTCode(); var ce = document.getElementById('crCodeShow'); if (ce) ce.textContent = window._pendingContractCode; }
     if (!window._crPaymentBase64) { alert('ارفع صورة مستند الدفع الأول'); return; }
     if (!window.clientDB) { alert('لا يوجد اتصال بقاعدة البيانات'); return; }
-    const code = window._pendingContractCode;
-    const found = (typeof getContractDef === 'function') ? getContractDef(currentContractType) : null;
-    const title = found && found.def ? (found.def.title || '') : '';
-    const price = getContractPrice(currentContractType);
-    const req = {
+    var code = window._pendingContractCode;
+    var found = (typeof getContractDef === 'function') ? getContractDef(currentContractType) : null;
+    var title = found && found.def ? (found.def.title || '') : '';
+    var price = getContractPrice(currentContractType);
+    var req = {
       code: code,
       contractType: currentContractType,
       contractTitle: title,
@@ -237,16 +232,16 @@
       expiresAt: null,
       adminNote: ''
     };
-    const btn = document.getElementById('crSubmitBtn'); if (btn) btn.disabled = true;
-    const st = document.getElementById('crFileStatus'); if (st) st.textContent = 'جاري إرسال الطلب...';
-    window.clientDB.ref('contract_requests/' + code).set(req).then(function() {
+    var btn = document.getElementById('crSubmitBtn'); if (btn) btn.disabled = true;
+    var st = document.getElementById('crFileStatus'); if (st) st.textContent = 'جاري إرسال الطلب...';
+    window.clientDB.ref('contract_requests/' + code).set(req).then(function () {
       if (st) st.textContent = 'تم إرسال الطلب ✅';
-      const after = document.getElementById('crAfterSend'); if (after) after.classList.remove('hidden');
+      var after = document.getElementById('crAfterSend'); if (after) after.classList.remove('hidden');
       if (phoneEl) phoneEl.disabled = true;
-      const ub = document.getElementById('crUploadBtn'); if (ub) ub.disabled = true;
+      var ub = document.getElementById('crUploadBtn'); if (ub) ub.disabled = true;
       if (btn) btn.style.display = 'none';
       alert('تم إرسال الطلب ✅\nوفي انتظار مراجعة وتفعيل الخدمة من المكتب خلال 15 دقيقة\nاحتفظ بالكود: ' + code);
-    }).catch(function(err) {
+    }).catch(function (err) {
       console.error(err);
       if (btn) btn.disabled = false;
       if (st) st.textContent = 'حدث خطأ في الإرسال، تأكد من الإنترنت وحاول تاني';
@@ -254,76 +249,73 @@
     });
   };
 
-  window.stopContractTimer = function() {
+  window.stopContractTimer = function () {
     if (contractTimerInterval) { clearInterval(contractTimerInterval); contractTimerInterval = null; }
     window._contractDeadline = null;
     try {
-      const fw = document.getElementById('ocFormWrap'); if (fw) fw.classList.remove('timer-pulse');
-      const b1 = document.getElementById('ocTimerBar'); if (b1) { b1.classList.add('hidden'); b1.textContent = ''; }
-      const b2 = document.getElementById('ocTimerBarView'); if (b2) { b2.classList.add('hidden'); b2.textContent = ''; }
-    } catch(e) {}
+      var fw = document.getElementById('ocFormWrap'); if (fw) fw.classList.remove('timer-pulse');
+      var b1 = document.getElementById('ocTimerBar'); if (b1) { b1.classList.add('hidden'); b1.textContent = ''; }
+      var b2 = document.getElementById('ocTimerBarView'); if (b2) { b2.classList.add('hidden'); b2.textContent = ''; }
+    } catch (e) {}
   };
 
-  window.fmtRemaining = function(ms) {
+  window.fmtRemaining = function (ms) {
     if (ms < 0) ms = 0;
-    const totalSec = Math.floor(ms / 1000);
-    const h = Math.floor(totalSec / 3600);
-    const m = Math.floor((totalSec % 3600) / 60);
-    const s = totalSec % 60;
+    var totalSec = Math.floor(ms / 1000);
+    var h = Math.floor(totalSec / 3600);
+    var m = Math.floor((totalSec % 3600) / 60);
+    var s = totalSec % 60;
     return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
   };
 
-  window.updateContractTimerUI = function() {
-    const exp = window._contractDeadline;
+  window.updateContractTimerUI = function () {
+    var exp = window._contractDeadline;
     if (!exp) return;
-    const remain = exp - Date.now();
+    var remain = exp - Date.now();
     if (remain <= 0) {
       stopContractTimer();
-      const fw = document.getElementById('ocFormWrap');
-      const cw = document.getElementById('contractWrap');
+      var fw = document.getElementById('ocFormWrap');
+      var cw = document.getElementById('contractWrap');
       if ((fw && fw.classList.contains('show')) || (cw && cw.classList.contains('show'))) {
         alert('⏳ تم انتهاء صلاحية الكود');
         backToContracts();
       }
       return;
     }
-    const txt = '⏳ الوقت المتبقي لصلاحية الكود: ' + fmtRemaining(remain);
-    const b1 = document.getElementById('ocTimerBar'); if (b1) { b1.classList.remove('hidden'); b1.textContent = txt; }
-    const b2 = document.getElementById('ocTimerBarView'); if (b2) { b2.classList.remove('hidden'); b2.textContent = txt; }
+    var txt = '⏳ الوقت المتبقي لصلاحية الكود: ' + fmtRemaining(remain);
+    var b1 = document.getElementById('ocTimerBar'); if (b1) { b1.classList.remove('hidden'); b1.textContent = txt; }
+    var b2 = document.getElementById('ocTimerBarView'); if (b2) { b2.classList.remove('hidden'); b2.textContent = txt; }
   };
 
-  window.startContractTimer = function(req) {
+  window.startContractTimer = function (req) {
     stopContractTimer();
     if (!req || !req.expiresAt) return;
-    const exp = Number(req.expiresAt);
+    var exp = Number(req.expiresAt);
     if (!exp || exp <= Date.now()) return;
     window._contractDeadline = exp;
-    const fw = document.getElementById('ocFormWrap'); if (fw) fw.classList.add('timer-pulse');
-    const b1 = document.getElementById('ocTimerBar'); if (b1) b1.classList.remove('hidden');
-    const b2 = document.getElementById('ocTimerBarView'); if (b2) b2.classList.remove('hidden');
+    var fw = document.getElementById('ocFormWrap'); if (fw) fw.classList.add('timer-pulse');
+    var b1 = document.getElementById('ocTimerBar'); if (b1) b1.classList.remove('hidden');
+    var b2 = document.getElementById('ocTimerBarView'); if (b2) b2.classList.remove('hidden');
     updateContractTimerUI();
     contractTimerInterval = setInterval(updateContractTimerUI, 1000);
   };
 
-  // === 7. Redefine modified functions ===
-
-  window.selectContract = function(key) {
+  // 6) استبدال الدوال القديمة
+  window.selectContract = function (key) {
     if (!isOnline()) { alert('⚠️ تأكد من اتصال هاتفك بالإنترنت'); updateContractsStatus(); return; }
-    const typeStatus = (contractsSettings && contractsSettings.type_status) || {};
-    let isOpen = typeStatus[key] === 'open';
-    if (!isOpen && window.remoteTemplates && window.remoteTemplates[key] && window.remoteTemplates[key].isOpen === true) {
-      isOpen = true;
-    }
+    var typeStatus = (contractsSettings && contractsSettings.type_status) || {};
+    var isOpen = typeStatus[key] === 'open';
+    if (!isOpen && window.remoteTemplates && window.remoteTemplates[key] && window.remoteTemplates[key].isOpen === true) isOpen = true;
     if (isOpen) { window._activeContractRequest = null; stopContractTimer(); openContractForm(key); return; }
     currentContractType = key;
     prepareContractRequestUI(key);
     document.getElementById('passScreen').classList.add('show');
     document.getElementById('contractsGridScreen').style.display = 'none';
-    const offW = document.getElementById('offlineWarning'); if (offW) offW.classList.remove('show');
+    var offW = document.getElementById('offlineWarning'); if (offW) offW.classList.remove('show');
     window.scrollTo(0, 0);
   };
 
-  window.cancelPass = function() {
+  window.cancelPass = function () {
     stopContractTimer();
     window._activeContractRequest = null;
     window._pendingContractCode = '';
@@ -332,11 +324,11 @@
     updateContractsStatus();
   };
 
-  window.verifyPassword = function() {
-    const inputEl = document.getElementById('passInput');
-    const raw = inputEl ? inputEl.value.trim() : '';
-    const input = raw.toUpperCase();
-    const err = document.getElementById('passError');
+  window.verifyPassword = function () {
+    var inputEl = document.getElementById('passInput');
+    var raw = inputEl ? inputEl.value.trim() : '';
+    var input = raw.toUpperCase();
+    var err = document.getElementById('passError');
     if (!input) { if (err) err.textContent = '⚠️ أدخل كود التفعيل'; return; }
     if (contractsSettings && contractsSettings.global_pass && (raw === String(contractsSettings.global_pass) || input === String(contractsSettings.global_pass).toUpperCase())) {
       if (err) err.textContent = '';
@@ -347,14 +339,14 @@
     }
     if (!window.clientDB) { if (err) err.textContent = '⚠️ لا يوجد اتصال بقاعدة البيانات'; return; }
     if (err) err.textContent = '⏳ جاري التحقق من الكود...';
-    window.clientDB.ref('contract_requests/' + input).once('value', function(snap) {
-      const r = snap.val();
+    window.clientDB.ref('contract_requests/' + input).once('value', function (snap) {
+      var r = snap.val();
       if (!r) { if (err) err.textContent = '❌ الكود غير صحيح'; return; }
       if (r.contractType !== currentContractType) { if (err) err.textContent = '❌ هذا الكود لا يصلح لهذا النوع من العقود'; return; }
       if (r.status === 'pending') { if (err) err.textContent = '⏳ الطلب قيد المراجعة من المكتب، برجاء الانتظار'; return; }
       if (r.status === 'rejected') { if (err) err.textContent = '❌ تم رفض الطلب - تواصل مع المكتب'; return; }
       if (r.status !== 'approved') { if (err) err.textContent = '❌ الكود غير مفعل'; return; }
-      let exp = Number(r.expiresAt || 0);
+      var exp = Number(r.expiresAt || 0);
       if (!exp && r.approvedAt && r.durationMinutes) exp = Number(r.approvedAt) + Number(r.durationMinutes) * 60000;
       if (!exp || exp <= Date.now()) { if (err) err.textContent = '⏳ تم انتهاء صلاحية الكود'; return; }
       r.expiresAt = exp;
@@ -365,14 +357,14 @@
     });
   };
 
-  window.openContractForm = function(key) {
+  window.openContractForm = function (key) {
     if (typeof _oldOpenContractForm === 'function') _oldOpenContractForm(key);
     if (window._activeContractRequest && window._activeContractRequest.contractType === key && window._activeContractRequest.expiresAt) {
       startContractTimer(window._activeContractRequest);
     }
   };
 
-  window.ocDoPreview = function() {
+  window.ocDoPreview = function () {
     if (window._contractDeadline && Date.now() >= window._contractDeadline) {
       stopContractTimer();
       alert('⏳ تم انتهاء صلاحية الكود');
@@ -388,7 +380,7 @@
     if (typeof _oldOcDoPreview === 'function') _oldOcDoPreview();
   };
 
-  window.receiveImageFromApp = function(code, base64) {
+  window.receiveImageFromApp = function (code, base64) {
     if (code && String(code).toUpperCase().indexOf('CT-') === 0) {
       window.receiveContractPaymentImage(code, base64);
       return;
@@ -396,34 +388,31 @@
     if (typeof _oldReceiveImageFromApp === 'function') _oldReceiveImageFromApp(code, base64);
   };
 
-  window.updateContractsStatus = function() {
-    try { stopContractTimer(); window._activeContractRequest = null; } catch(e) {}
+  window.updateContractsStatus = function () {
+    try { stopContractTimer(); window._activeContractRequest = null; } catch (e) {}
     if (typeof _oldUpdateContractsStatus === 'function') _oldUpdateContractsStatus();
   };
 
-  window.backToContracts = function() {
+  window.backToContracts = function () {
     stopContractTimer();
     window._activeContractRequest = null;
     if (typeof _oldBackToContracts === 'function') _oldBackToContracts();
   };
 
-  window.showOnly = function(id) {
+  window.showOnly = function (id) {
     if (id !== 'onlineContractsScreen') {
-      try { stopContractTimer(); window._activeContractRequest = null; } catch(e) {}
+      try { stopContractTimer(); window._activeContractRequest = null; } catch (e) {}
     }
     if (typeof _oldShowOnly === 'function') _oldShowOnly(id);
   };
 
-  // === 8. Firebase listeners ===
+  // 7) مستمعي Firebase
   if (window.clientDB) {
-    window.clientDB.ref('control/contract_prices').on('value', function(s) {
+    window.clientDB.ref('control/contract_prices').on('value', function (s) {
       window.contractPrices = s.val() || {};
-      try { refreshRequestPrice(); } catch(e) {}
-    });
-    window.clientDB.ref('contract_requests').on('value', function(s) {
-      // future: update badge
+      try { refreshRequestPrice(); } catch (e) {}
     });
   }
 
-  console.log('[Contracts Bundle] ✅ Loaded successfully');
+  console.log('[Contracts Bundle] ✅ Loaded successfully v1.0.2');
 })();
